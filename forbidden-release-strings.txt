@@ -1,0 +1,4 @@
+# Add one exact ASCII/UTF-8 value per line and pass this file to tools/audit_apk.py.
+# Long public-key Base64 bodies, API hostnames and canary strings are good candidates.
+VAULT_SHIELD_TEST_MARKER_9f61e71c
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs6bvNy0b2KvS9Und4SkJ

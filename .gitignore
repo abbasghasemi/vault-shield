@@ -1,0 +1,16 @@
+.gradle/
+.idea/
+**/build/
+local.properties
+*.iml
+captures/
+.cxx/
+vault-release.properties
+*.jks
+*.keystore
+__pycache__/
+*.pyc
+/cc*.o
+/cc*.s
+/cc*.res
+/cc*.cdtor.c
