@@ -30,7 +30,7 @@ public final class BytecodeTransformSelfTest {
         }
 
         CryptoConfig config = CryptoConfig.create(
-                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER);
+                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER, "dev.vaultshield.sample");
         ClassReader reader = new ClassReader(source);
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         reader.accept(new VaultClassVisitor(Opcodes.ASM9, writer, config, true), 0);

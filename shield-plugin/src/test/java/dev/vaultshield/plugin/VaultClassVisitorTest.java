@@ -157,7 +157,7 @@ final class VaultClassVisitorTest {
         IllegalStateException error = assertThrows(
                 IllegalStateException.class,
                 () -> transform(classBytes(InvalidByteArrayTransformFixture.class)));
-        assertTrue(error.getMessage().contains("exactly one literal new byte[] initializer"));
+        assertTrue(error.getMessage().contains("exactly one literal new byte[]/byteArrayOf initializer"));
     }
 
     private static byte[] classBytes(Class<?> fixture) throws Exception {

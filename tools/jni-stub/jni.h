@@ -19,6 +19,8 @@ using jobject = _jobject*;
 using jclass = jobject;
 using jarray = jobject;
 using jbyteArray = jarray;
+using jfieldID = void*;
+using jmethodID = void*;
 
 struct JNINativeMethod {
     char* name;
@@ -31,6 +33,10 @@ public:
     jsize GetArrayLength(jarray array);
     void GetByteArrayRegion(jbyteArray array, jsize start, jsize length, jbyte* output);
     jclass FindClass(const char* name);
+    jfieldID GetStaticFieldID(jclass type, const char* name, const char* descriptor);
+    jobject GetStaticObjectField(jclass type, jfieldID field);
+    jmethodID GetStaticMethodID(jclass type, const char* name, const char* descriptor);
+    jobject CallStaticObjectMethod(jclass type, jmethodID method, ...);
     jint ThrowNew(jclass type, const char* message);
     jboolean ExceptionCheck();
     jbyteArray NewByteArray(jsize length);

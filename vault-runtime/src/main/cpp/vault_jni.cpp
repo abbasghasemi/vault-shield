@@ -1,7 +1,6 @@
 #include <jni.h>
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
@@ -21,13 +20,17 @@ static_assert(sizeof(jlong) == 8, "JNI long width mismatch");
 static_assert(sizeof(jfloat) == 4, "JNI float width mismatch");
 static_assert(sizeof(jdouble) == 8, "JNI double width mismatch");
 
+// Resolved before RegisterNatives. Each call obtains the current immutable state.
+jfieldID stateOwnerField = nullptr;
+jmethodID readySignerMethod = nullptr;
+
 constexpr jint kSignalTracer = 1 << 1;
 constexpr jint kSignalSuspiciousMap = 1 << 2;
 
-std::vector<uint8_t> copyArray(JNIEnv* env, jbyteArray source) {
-    if (source == nullptr) return {};
+std::vector<uint8_t> copyArray(JNIEnv* env, jbyteArray source, size_t limit) {
+    if (source == nullptr || env->ExceptionCheck()) return {};
     jsize size = env->GetArrayLength(source);
-    if (size < 0) return {};
+    if (size < 0 || static_cast<size_t>(size) > limit) return {};
     std::vector<uint8_t> result(static_cast<size_t>(size));
     if (size != 0) {
         env->GetByteArrayRegion(
@@ -45,113 +48,69 @@ void wipe(std::vector<uint8_t>& value) {
     vault::secureZero(value.data(), value.size());
 }
 
-bool signerMatches(
-        const std::vector<uint8_t>& candidates,
-        const std::array<uint8_t, 32>& expected) {
-    bool matched = false;
-    if (candidates.size() % expected.size() == 0) {
-        for (size_t offset = 0; offset < candidates.size(); offset += expected.size()) {
-            matched |= vault::constantTimeEquals(
-                    {candidates.data() + offset, expected.size()},
-                    {expected.data(), expected.size()});
-        }
-    }
-    return matched;
-}
-
 bool decrypt(
         JNIEnv* env,
+        jclass bridge,
         jbyteArray payloadArray,
         jbyteArray shareArray,
         jbyteArray idArray,
         jbyteArray seedCapsuleArray,
         jbyteArray signerCapsuleArray,
-        jbyteArray signersArray,
         std::vector<uint8_t>& plaintext) {
-    std::vector<uint8_t> payload = copyArray(env, payloadArray);
-    std::vector<uint8_t> share = copyArray(env, shareArray);
-    std::vector<uint8_t> id = copyArray(env, idArray);
-    std::vector<uint8_t> seedCapsule = copyArray(env, seedCapsuleArray);
-    std::vector<uint8_t> signerCapsule = copyArray(env, signerCapsuleArray);
-    std::vector<uint8_t> signers = copyArray(env, signersArray);
-    if (env->ExceptionCheck()) {
-        wipe(payload);
-        wipe(share);
-        wipe(id);
-        wipe(seedCapsule);
-        wipe(signerCapsule);
-        wipe(signers);
+    auto owner = static_cast<jclass>(env->GetStaticObjectField(bridge, stateOwnerField));
+    if (owner == nullptr || env->ExceptionCheck()) {
+        if (!env->ExceptionCheck()) throwSecurity(env, "E01");
         return false;
     }
+    auto identityArray = static_cast<jbyteArray>(
+            env->CallStaticObjectMethod(owner, readySignerMethod, signerCapsuleArray));
+    if (env->ExceptionCheck()) return false;
+    auto payload = copyArray(env, payloadArray, vault::kMaxPayloadSize);
+    auto share = copyArray(env, shareArray, 32);
+    auto id = copyArray(env, idArray, 16);
+    auto seedCapsule = copyArray(env, seedCapsuleArray, 32);
+    auto signerCapsule = copyArray(env, signerCapsuleArray, 33);
+    auto identity = copyArray(env, identityArray, 32);
 
-    std::array<uint8_t, 32> seed{};
-    std::array<uint8_t, 32> signer{};
-    bool materialOk = vault::unwrapBuildMaterial(
-            {share.data(), share.size()},
-            {id.data(), id.size()},
-            {seedCapsule.data(), seedCapsule.size()},
-            {signerCapsule.data(), signerCapsule.size()},
-            seed,
-            signer);
-    if (!materialOk) {
-        wipe(payload);
-        wipe(share);
-        wipe(id);
-        wipe(seedCapsule);
-        wipe(signerCapsule);
-        wipe(signers);
-        vault::secureZero(seed.data(), seed.size());
-        vault::secureZero(signer.data(), signer.size());
-        throwSecurity(env, "E10");
-        return false;
+    vault::OpenResult result = vault::OpenResult::InvalidMaterial;
+    if (!env->ExceptionCheck()) {
+        result = vault::openPayload(
+                {payload.data(), payload.size()},
+                {share.data(), share.size()},
+                {id.data(), id.size()},
+                {seedCapsule.data(), seedCapsule.size()},
+                {signerCapsule.data(), signerCapsule.size()},
+                {identity.data(), identity.size()},
+                plaintext);
     }
-    if (!signerMatches(signers, signer)) {
-        wipe(payload);
-        wipe(share);
-        wipe(id);
-        wipe(seedCapsule);
-        wipe(signerCapsule);
-        wipe(signers);
-        vault::secureZero(seed.data(), seed.size());
-        vault::secureZero(signer.data(), signer.size());
-        throwSecurity(env, "E11");
-        return false;
-    }
-
-    bool ok = vault::decryptPayload(
-            {payload.data(), payload.size()},
-            {share.data(), share.size()},
-            {id.data(), id.size()},
-            {seed.data(), seed.size()},
-            {signer.data(), signer.size()},
-            plaintext);
-    vault::secureZero(seed.data(), seed.size());
-    vault::secureZero(signer.data(), signer.size());
     wipe(payload);
     wipe(share);
     wipe(id);
     wipe(seedCapsule);
     wipe(signerCapsule);
-    wipe(signers);
-    if (!ok) {
-        throwSecurity(env, "E12");
-        return false;
+    wipe(identity);
+    if (env->ExceptionCheck()) return false;
+    switch (result) {
+        case vault::OpenResult::Ok: return true;
+        case vault::OpenResult::InvalidMaterial: throwSecurity(env, "E10"); break;
+        case vault::OpenResult::WrongIdentity: throwSecurity(env, "E11"); break;
+        case vault::OpenResult::InvalidPayload: throwSecurity(env, "E12"); break;
     }
-    return true;
+    return false;
 }
 
 bool decryptFixed(
         JNIEnv* env,
+        jclass bridge,
         jbyteArray payload,
         jbyteArray share,
         jbyteArray id,
         jbyteArray seedCapsule,
         jbyteArray signerCapsule,
-        jbyteArray signers,
         size_t expectedSize,
         std::vector<uint8_t>& plaintext) {
     if (!decrypt(
-            env, payload, share, id, seedCapsule, signerCapsule, signers, plaintext)) {
+            env, bridge, payload, share, id, seedCapsule, signerCapsule, plaintext)) {
         return false;
     }
     if (plaintext.size() == expectedSize) return true;
@@ -226,16 +185,15 @@ bool hasSuspiciousMap() {
 
 jbyteArray revealBytes(
         JNIEnv* env,
-        jclass,
+        jclass bridge,
         jbyteArray payload,
         jbyteArray share,
         jbyteArray id,
         jbyteArray seedCapsule,
-        jbyteArray signerCapsule,
-        jbyteArray signers) {
+        jbyteArray signerCapsule) {
     std::vector<uint8_t> plaintext;
     if (!decrypt(
-            env, payload, share, id, seedCapsule, signerCapsule, signers, plaintext)) {
+            env, bridge, payload, share, id, seedCapsule, signerCapsule, plaintext)) {
         return nullptr;
     }
     jbyteArray output = env->NewByteArray(static_cast<jsize>(plaintext.size()));
@@ -249,10 +207,10 @@ jbyteArray revealBytes(
 }
 
 jbyte revealByte(
-        JNIEnv* env, jclass, jbyteArray p, jbyteArray s, jbyteArray i,
-        jbyteArray k, jbyteArray e, jbyteArray c) {
+        JNIEnv* env, jclass bridge, jbyteArray p, jbyteArray s, jbyteArray i,
+        jbyteArray k, jbyteArray e) {
     std::vector<uint8_t> plaintext;
-    if (!decryptFixed(env, p, s, i, k, e, c, 1, plaintext)) return 0;
+    if (!decryptFixed(env, bridge, p, s, i, k, e, 1, plaintext)) return 0;
     int8_t value = 0;
     std::memcpy(&value, plaintext.data(), sizeof(value));
     wipe(plaintext);
@@ -260,10 +218,10 @@ jbyte revealByte(
 }
 
 jshort revealShort(
-        JNIEnv* env, jclass, jbyteArray p, jbyteArray s, jbyteArray i,
-        jbyteArray k, jbyteArray e, jbyteArray c) {
+        JNIEnv* env, jclass bridge, jbyteArray p, jbyteArray s, jbyteArray i,
+        jbyteArray k, jbyteArray e) {
     std::vector<uint8_t> plaintext;
-    if (!decryptFixed(env, p, s, i, k, e, c, 2, plaintext)) return 0;
+    if (!decryptFixed(env, bridge, p, s, i, k, e, 2, plaintext)) return 0;
     uint16_t bits = read16le(plaintext.data());
     int16_t value = 0;
     std::memcpy(&value, &bits, sizeof(value));
@@ -272,10 +230,10 @@ jshort revealShort(
 }
 
 jint revealInt(
-        JNIEnv* env, jclass, jbyteArray p, jbyteArray s, jbyteArray i,
-        jbyteArray k, jbyteArray e, jbyteArray c) {
+        JNIEnv* env, jclass bridge, jbyteArray p, jbyteArray s, jbyteArray i,
+        jbyteArray k, jbyteArray e) {
     std::vector<uint8_t> plaintext;
-    if (!decryptFixed(env, p, s, i, k, e, c, 4, plaintext)) return 0;
+    if (!decryptFixed(env, bridge, p, s, i, k, e, 4, plaintext)) return 0;
     uint32_t bits = read32le(plaintext.data());
     int32_t value = 0;
     std::memcpy(&value, &bits, sizeof(value));
@@ -284,10 +242,10 @@ jint revealInt(
 }
 
 jlong revealLong(
-        JNIEnv* env, jclass, jbyteArray p, jbyteArray s, jbyteArray i,
-        jbyteArray k, jbyteArray e, jbyteArray c) {
+        JNIEnv* env, jclass bridge, jbyteArray p, jbyteArray s, jbyteArray i,
+        jbyteArray k, jbyteArray e) {
     std::vector<uint8_t> plaintext;
-    if (!decryptFixed(env, p, s, i, k, e, c, 8, plaintext)) return 0;
+    if (!decryptFixed(env, bridge, p, s, i, k, e, 8, plaintext)) return 0;
     uint64_t bits = read64le(plaintext.data());
     int64_t value = 0;
     std::memcpy(&value, &bits, sizeof(value));
@@ -296,10 +254,10 @@ jlong revealLong(
 }
 
 jfloat revealFloat(
-        JNIEnv* env, jclass, jbyteArray p, jbyteArray s, jbyteArray i,
-        jbyteArray k, jbyteArray e, jbyteArray c) {
+        JNIEnv* env, jclass bridge, jbyteArray p, jbyteArray s, jbyteArray i,
+        jbyteArray k, jbyteArray e) {
     std::vector<uint8_t> plaintext;
-    if (!decryptFixed(env, p, s, i, k, e, c, 4, plaintext)) return 0.0f;
+    if (!decryptFixed(env, bridge, p, s, i, k, e, 4, plaintext)) return 0.0f;
     uint32_t bits = read32le(plaintext.data());
     float value = 0.0f;
     std::memcpy(&value, &bits, sizeof(value));
@@ -308,10 +266,10 @@ jfloat revealFloat(
 }
 
 jdouble revealDouble(
-        JNIEnv* env, jclass, jbyteArray p, jbyteArray s, jbyteArray i,
-        jbyteArray k, jbyteArray e, jbyteArray c) {
+        JNIEnv* env, jclass bridge, jbyteArray p, jbyteArray s, jbyteArray i,
+        jbyteArray k, jbyteArray e) {
     std::vector<uint8_t> plaintext;
-    if (!decryptFixed(env, p, s, i, k, e, c, 8, plaintext)) return 0.0;
+    if (!decryptFixed(env, bridge, p, s, i, k, e, 8, plaintext)) return 0.0;
     uint64_t bits = read64le(plaintext.data());
     double value = 0.0;
     std::memcpy(&value, &bits, sizeof(value));
@@ -335,22 +293,30 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     }
     jclass runtime = env->FindClass("q0/n");
     if (runtime == nullptr) return JNI_ERR;
+    stateOwnerField = env->GetStaticFieldID(runtime, "STATE_OWNER", "Ljava/lang/Class;");
+    if (stateOwnerField == nullptr) return JNI_ERR;
+    auto owner = static_cast<jclass>(env->GetStaticObjectField(runtime, stateOwnerField));
+    if (owner == nullptr || env->ExceptionCheck()) return JNI_ERR;
+    readySignerMethod = env->GetStaticMethodID(owner, "readySigner", "([B)[B");
+    env->DeleteLocalRef(owner);
+    if (readySignerMethod == nullptr) return JNI_ERR;
+
     JNINativeMethod methods[] = {
-            {const_cast<char*>("a"), const_cast<char*>("([B[B[B[B[B[B)[B"),
+            {const_cast<char*>("a"), const_cast<char*>("([B[B[B[B[B)[B"),
              reinterpret_cast<void*>(revealBytes)},
             {const_cast<char*>("b"), const_cast<char*>("()I"),
              reinterpret_cast<void*>(signals)},
-            {const_cast<char*>("c"), const_cast<char*>("([B[B[B[B[B[B)B"),
+            {const_cast<char*>("c"), const_cast<char*>("([B[B[B[B[B)B"),
              reinterpret_cast<void*>(revealByte)},
-            {const_cast<char*>("d"), const_cast<char*>("([B[B[B[B[B[B)S"),
+            {const_cast<char*>("d"), const_cast<char*>("([B[B[B[B[B)S"),
              reinterpret_cast<void*>(revealShort)},
-            {const_cast<char*>("e"), const_cast<char*>("([B[B[B[B[B[B)I"),
+            {const_cast<char*>("e"), const_cast<char*>("([B[B[B[B[B)I"),
              reinterpret_cast<void*>(revealInt)},
-            {const_cast<char*>("f"), const_cast<char*>("([B[B[B[B[B[B)J"),
+            {const_cast<char*>("f"), const_cast<char*>("([B[B[B[B[B)J"),
              reinterpret_cast<void*>(revealLong)},
-            {const_cast<char*>("g"), const_cast<char*>("([B[B[B[B[B[B)F"),
+            {const_cast<char*>("g"), const_cast<char*>("([B[B[B[B[B)F"),
              reinterpret_cast<void*>(revealFloat)},
-            {const_cast<char*>("h"), const_cast<char*>("([B[B[B[B[B[B)D"),
+            {const_cast<char*>("h"), const_cast<char*>("([B[B[B[B[B)D"),
              reinterpret_cast<void*>(revealDouble)}};
     if (env->RegisterNatives(runtime, methods, std::size(methods)) != JNI_OK) {
         env->DeleteLocalRef(runtime);

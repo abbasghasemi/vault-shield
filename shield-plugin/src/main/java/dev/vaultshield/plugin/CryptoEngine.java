@@ -18,7 +18,7 @@ final class CryptoEngine {
     private static final byte[] SEED_CAPSULE_LABEL =
             "seed-capsule-v1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] SIGNER_CAPSULE_LABEL =
-            "signer-capsule-v1".getBytes(StandardCharsets.US_ASCII);
+            "signer-capsule-v2".getBytes(StandardCharsets.US_ASCII);
     private final CryptoConfig config;
 
     CryptoEngine(CryptoConfig config) {
@@ -64,12 +64,12 @@ final class CryptoEngine {
         byte[] nonce = Arrays.copyOf(hmacSha256(salt, label("nonce", logical, plain)), 12);
         byte[] idHash = Arrays.copyOf(sha256(label("id", logical)), 16);
         byte[] nativeSeed = config.nativeSeed();
-        byte[] signerDigest = config.signerDigest();
-        byte[] key = sha256(nativeSeed, share, nonce, signerDigest, idHash);
+        byte[] identity = config.appIdentity();
+        byte[] key = sha256(nativeSeed, share, nonce, identity, idHash);
         byte[] seedMask = sha256(share, idHash, SEED_CAPSULE_LABEL);
-        byte[] signerMask = sha256(share, idHash, SIGNER_CAPSULE_LABEL);
         byte[] seedCapsule = xor(nativeSeed, seedMask);
-        byte[] signerCapsule = xor(signerDigest, signerMask);
+        byte[] signerCapsule = concat(
+                new byte[]{2}, sha256(SIGNER_CAPSULE_LABEL, share, idHash, identity));
         byte[] cipher = chacha20Xor(key, nonce, 1, plain);
         int prefixLength = 4 + (share[0] & 0x07);
         int suffixLength = 3 + (share[1] & 0x07);
@@ -96,9 +96,8 @@ final class CryptoEngine {
         Arrays.fill(plain, (byte) 0);
         Arrays.fill(key, (byte) 0);
         Arrays.fill(nativeSeed, (byte) 0);
-        Arrays.fill(signerDigest, (byte) 0);
+        Arrays.fill(identity, (byte) 0);
         Arrays.fill(seedMask, (byte) 0);
-        Arrays.fill(signerMask, (byte) 0);
         Arrays.fill(salt, (byte) 0);
         Arrays.fill(logical, (byte) 0);
         Arrays.fill(nonce, (byte) 0);

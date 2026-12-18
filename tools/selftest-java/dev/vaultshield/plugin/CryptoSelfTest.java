@@ -10,6 +10,7 @@ public final class CryptoSelfTest {
             "f9a04c7aab5688b2abef70db76ee6c2919d16dde379f6b20c215b118fdd9743d";
     private static final String TEST_SIGNER =
             "4c7be948fd943e2723dd50d0af219cc3d826112aa4fe5933f6e2a5677faf2419";
+    private static final String TEST_APP_ID = "dev.vaultshield.sample";
 
     public static void main(String[] args) {
         testChaChaVector();
@@ -34,7 +35,10 @@ public final class CryptoSelfTest {
 
     private static void testProtectedPayloadRoundTrip() {
         CryptoConfig config = CryptoConfig.create(
-                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER);
+                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER, TEST_APP_ID);
+        require(Arrays.equals(config.appIdentity(), hex(
+                "c0576f331838d15da42b12b3608d678eae45167ba27cf9c1edbde57a5e94a139")),
+                "application identity mismatch");
         CryptoEngine engine = new CryptoEngine(config);
         String value = "RSA pin: سلام / sha256/example";
         String logicalId = "sample/Values#rsa()Ljava/lang/String;#rsa#0";
@@ -50,6 +54,7 @@ public final class CryptoSelfTest {
         System.out.println("CROSS_PAYLOAD=" + toHex(first.payload));
         System.out.println("CROSS_SHARE=" + toHex(first.share));
         System.out.println("CROSS_ID=" + toHex(first.idHash));
+        System.out.println("CROSS_APP_IDENTITY=" + toHex(config.appIdentity()));
         System.out.println("CROSS_SEED_CAPSULE=" + toHex(first.seedCapsule));
         System.out.println("CROSS_SIGNER_CAPSULE=" + toHex(first.signerCapsule));
         System.out.println("CROSS_PLAIN=" + toHex(value.getBytes(StandardCharsets.UTF_8)));
@@ -57,7 +62,7 @@ public final class CryptoSelfTest {
 
     private static void testByteArrayPayloadRoundTrip() {
         CryptoConfig config = CryptoConfig.create(
-                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER);
+                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER, TEST_APP_ID);
         CryptoEngine engine = new CryptoEngine(config);
         byte[] expected = new byte[] {0, 1, -1, -128, 127, 42};
         byte[] input = expected.clone();
@@ -99,15 +104,17 @@ public final class CryptoSelfTest {
                 material.share,
                 material.idHash,
                 "seed-capsule-v1".getBytes(StandardCharsets.US_ASCII));
-        byte[] signerMask = CryptoEngine.sha256(
-                material.share,
-                material.idHash,
-                "signer-capsule-v1".getBytes(StandardCharsets.US_ASCII));
         byte[] seed = xor(material.seedCapsule, seedMask);
-        byte[] signer = xor(material.signerCapsule, signerMask);
         require(Arrays.equals(config.nativeSeed(), seed), "native seed capsule mismatch");
-        require(Arrays.equals(config.signerDigest(), signer), "signer capsule mismatch");
-        byte[] key = CryptoEngine.sha256(seed, material.share, nonce, signer, material.idHash);
+        byte[] identity = config.appIdentity();
+        byte[] commitment = CryptoEngine.sha256(
+                "signer-capsule-v2".getBytes(StandardCharsets.US_ASCII),
+                material.share, material.idHash, identity);
+        require(material.signerCapsule.length == 33 && material.signerCapsule[0] == 2,
+                "unexpected signer capsule format");
+        require(Arrays.equals(commitment, Arrays.copyOfRange(material.signerCapsule, 1, 33)),
+                "signer capsule mismatch");
+        byte[] key = CryptoEngine.sha256(seed, material.share, nonce, identity, material.idHash);
         byte[] expectedTag = Arrays.copyOf(
                 CryptoEngine.hmacSha256(
                         key, CryptoEngine.concat(
@@ -119,24 +126,28 @@ public final class CryptoSelfTest {
     }
 
     private static void testRequiredInputs() {
-        requireRejected("", TEST_BUILD_SALT, TEST_SIGNER, "missing native seed");
-        requireRejected(TEST_NATIVE_SEED, "", TEST_SIGNER, "missing build salt");
-        requireRejected(TEST_NATIVE_SEED, TEST_BUILD_SALT, "", "missing signer");
+        requireRejected("", TEST_BUILD_SALT, TEST_SIGNER, TEST_APP_ID, "missing native seed");
+        requireRejected(TEST_NATIVE_SEED, "", TEST_SIGNER, TEST_APP_ID, "missing build salt");
+        requireRejected(TEST_NATIVE_SEED, TEST_BUILD_SALT, "", TEST_APP_ID, "missing signer");
+        requireRejected(TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER, " ", "blank app id");
     }
 
     private static void testEveryConsumerInputAffectsMaterial() {
         String value = "same-value";
         String id = "same-id";
         CryptoEngine.Material baseline = new CryptoEngine(CryptoConfig.create(
-                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER)).protect(value, id);
+                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER, TEST_APP_ID)).protect(value, id);
         CryptoEngine.Material changedSeed = new CryptoEngine(CryptoConfig.create(
-                replaceLast(TEST_NATIVE_SEED, 'e'), TEST_BUILD_SALT, TEST_SIGNER))
+                replaceLast(TEST_NATIVE_SEED, 'e'), TEST_BUILD_SALT, TEST_SIGNER, TEST_APP_ID))
                 .protect(value, id);
         CryptoEngine.Material changedSalt = new CryptoEngine(CryptoConfig.create(
-                TEST_NATIVE_SEED, replaceLast(TEST_BUILD_SALT, '8'), TEST_SIGNER))
+                TEST_NATIVE_SEED, replaceLast(TEST_BUILD_SALT, '8'), TEST_SIGNER, TEST_APP_ID))
                 .protect(value, id);
         CryptoEngine.Material changedSigner = new CryptoEngine(CryptoConfig.create(
-                TEST_NATIVE_SEED, TEST_BUILD_SALT, replaceLast(TEST_SIGNER, '1')))
+                TEST_NATIVE_SEED, TEST_BUILD_SALT, replaceLast(TEST_SIGNER, '1'), TEST_APP_ID))
+                .protect(value, id);
+        CryptoEngine.Material changedApp = new CryptoEngine(CryptoConfig.create(
+                TEST_NATIVE_SEED, TEST_BUILD_SALT, TEST_SIGNER, TEST_APP_ID + ".other"))
                 .protect(value, id);
 
         require(!Arrays.equals(baseline.payload, changedSeed.payload),
@@ -145,6 +156,8 @@ public final class CryptoSelfTest {
                 "build salt did not affect payload");
         require(!Arrays.equals(baseline.payload, changedSigner.payload),
                 "signer digest did not affect payload");
+        require(!Arrays.equals(baseline.payload, changedApp.payload),
+                "application id did not affect payload");
     }
 
     private static String replaceLast(String value, char replacement) {
@@ -152,10 +165,10 @@ public final class CryptoSelfTest {
     }
 
     private static void requireRejected(
-            String seed, String salt, String signer, String message) {
+            String seed, String salt, String signer, String applicationId, String message) {
         boolean rejected = false;
         try {
-            CryptoConfig.create(seed, salt, signer);
+            CryptoConfig.create(seed, salt, signer, applicationId);
         } catch (IllegalArgumentException expected) {
             rejected = true;
         }

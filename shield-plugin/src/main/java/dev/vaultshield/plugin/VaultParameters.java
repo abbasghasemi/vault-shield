@@ -10,4 +10,5 @@ public interface VaultParameters extends InstrumentationParameters {
     @Input Property<String> getNativeSeedHex();
     @Input Property<String> getBuildSaltHex();
     @Input Property<String> getSignerSha256Hex();
+    @Input Property<String> getApplicationId();
 }

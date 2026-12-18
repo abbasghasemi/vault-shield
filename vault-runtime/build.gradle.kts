@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.vaultshield"
-version = "1.0.0"
+version = providers.fileContents(layout.projectDirectory.file("../VERSION")).asText.get().trim()
 
 android {
     namespace = "dev.vaultshield.runtime"
@@ -46,6 +46,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.android.tools.build:apksig:9.2.1")
 }
 
 publishing {

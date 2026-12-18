@@ -26,20 +26,19 @@ void chacha20Xor(
 
 bool constantTimeEquals(ByteView left, ByteView right);
 
-bool unwrapBuildMaterial(
+constexpr size_t kMaxLiteralSize = 8192;
+// At most 11 prefix, 12 nonce, 16 tag and 10 suffix bytes.
+constexpr size_t kMaxPayloadSize = kMaxLiteralSize + 11 + 12 + 16 + 10;
+
+enum class OpenResult { Ok, InvalidMaterial, WrongIdentity, InvalidPayload };
+
+OpenResult openPayload(
+        ByteView payload,
         ByteView share,
         ByteView idHash,
         ByteView seedCapsule,
         ByteView signerCapsule,
-        std::array<uint8_t, 32>& nativeSeed,
-        std::array<uint8_t, 32>& signerDigest);
-
-bool decryptPayload(
-        ByteView payload,
-        ByteView share,
-        ByteView idHash,
-        ByteView nativeSeed,
-        ByteView signerDigest,
+        ByteView installedIdentity,
         std::vector<uint8_t>& plaintext);
 
 void secureZero(void* memory, size_t size);

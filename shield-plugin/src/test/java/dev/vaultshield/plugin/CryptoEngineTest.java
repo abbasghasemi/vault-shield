@@ -39,11 +39,19 @@ final class CryptoEngineTest {
     @Test
     void refusesEveryMissingConfigurationValue() {
         assertThrows(IllegalArgumentException.class, () -> CryptoConfig.create(
-                "", TestCryptoValues.BUILD_SALT, TestCryptoValues.SIGNER));
+                "", TestCryptoValues.BUILD_SALT, TestCryptoValues.SIGNER,
+                TestCryptoValues.APPLICATION_ID));
         assertThrows(IllegalArgumentException.class, () -> CryptoConfig.create(
-                TestCryptoValues.NATIVE_SEED, "", TestCryptoValues.SIGNER));
+                TestCryptoValues.NATIVE_SEED, "", TestCryptoValues.SIGNER,
+                TestCryptoValues.APPLICATION_ID));
         assertThrows(IllegalArgumentException.class, () -> CryptoConfig.create(
-                TestCryptoValues.NATIVE_SEED, TestCryptoValues.BUILD_SALT, ""));
+                TestCryptoValues.NATIVE_SEED, TestCryptoValues.BUILD_SALT, "",
+                TestCryptoValues.APPLICATION_ID));
+        for (String invalid : new String[]{null, "", " "}) {
+            assertThrows(IllegalArgumentException.class, () -> CryptoConfig.create(
+                    TestCryptoValues.NATIVE_SEED, TestCryptoValues.BUILD_SALT,
+                    TestCryptoValues.SIGNER, invalid));
+        }
     }
 
     @Test
@@ -53,19 +61,30 @@ final class CryptoEngineTest {
         CryptoEngine.Material changedSeed = new CryptoEngine(CryptoConfig.create(
                 replaceLast(TestCryptoValues.NATIVE_SEED, 'e'),
                 TestCryptoValues.BUILD_SALT,
-                TestCryptoValues.SIGNER)).protect("same-value", "same-id");
+                TestCryptoValues.SIGNER,
+                TestCryptoValues.APPLICATION_ID)).protect("same-value", "same-id");
         CryptoEngine.Material changedSalt = new CryptoEngine(CryptoConfig.create(
                 TestCryptoValues.NATIVE_SEED,
                 replaceLast(TestCryptoValues.BUILD_SALT, '8'),
-                TestCryptoValues.SIGNER)).protect("same-value", "same-id");
+                TestCryptoValues.SIGNER,
+                TestCryptoValues.APPLICATION_ID)).protect("same-value", "same-id");
         CryptoEngine.Material changedSigner = new CryptoEngine(CryptoConfig.create(
                 TestCryptoValues.NATIVE_SEED,
                 TestCryptoValues.BUILD_SALT,
-                replaceLast(TestCryptoValues.SIGNER, '1'))).protect("same-value", "same-id");
+                replaceLast(TestCryptoValues.SIGNER, '1'),
+                TestCryptoValues.APPLICATION_ID)).protect("same-value", "same-id");
+        CryptoEngine.Material changedApp = new CryptoEngine(CryptoConfig.create(
+                TestCryptoValues.NATIVE_SEED,
+                TestCryptoValues.BUILD_SALT,
+                TestCryptoValues.SIGNER,
+                TestCryptoValues.APPLICATION_ID + ".other")).protect("same-value", "same-id");
 
         assertFalse(Arrays.equals(baseline.payload, changedSeed.payload));
         assertFalse(Arrays.equals(baseline.payload, changedSalt.payload));
         assertFalse(Arrays.equals(baseline.payload, changedSigner.payload));
+        assertFalse(Arrays.equals(baseline.signerCapsule, changedSigner.signerCapsule));
+        assertFalse(Arrays.equals(baseline.payload, changedApp.payload));
+        assertFalse(Arrays.equals(baseline.signerCapsule, changedApp.signerCapsule));
     }
 
     @Test

@@ -23,7 +23,8 @@ public abstract class VaultClassVisitorFactory
                 ? CryptoConfig.create(
                         p.getNativeSeedHex().getOrNull(),
                         p.getBuildSaltHex().getOrNull(),
-                        p.getSignerSha256Hex().getOrNull())
+                        p.getSignerSha256Hex().getOrNull(),
+                        p.getApplicationId().getOrNull())
                 : null;
         return new VaultClassVisitor(
                 getInstrumentationContext().getApiVersion().get(),
@@ -34,10 +35,7 @@ public abstract class VaultClassVisitorFactory
 
     @Override
     public boolean isInstrumentable(ClassData classData) {
-        String name = classData.getClassName();
-        return !name.startsWith("dev.vaultshield.runtime.")
-                && !name.endsWith(".R")
-                && !name.contains(".R$")
-                && !name.endsWith(".BuildConfig");
+        // Providers are selected by method annotation, regardless of the owning class name.
+        return getParameters().get().getEnabled().get();
     }
 }

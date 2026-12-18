@@ -28,7 +28,7 @@ def verify_java_package_paths(source_root: Path) -> None:
             )
 
 
-def main() -> int:
+def verify_release_contract() -> None:
     version = (ROOT / "VERSION").read_text("utf-8").strip()
     readme = (ROOT / "README.md").read_text("utf-8")
     changelog = (ROOT / "CHANGELOG.md").read_text("utf-8")
@@ -45,9 +45,9 @@ def main() -> int:
     require(f"# VaultShield {version}", readme, "README.md")
     require(f"## {version}", changelog, "CHANGELOG.md")
     require(f"نسخهٔ {version}", validation, "VALIDATION.md")
-    require(f'versionName = "{version}"', app_build, "app/build.gradle.kts")
-    require(f'version = "{version}"', plugin_build, "shield-plugin/build.gradle.kts")
-    require(f'version = "{version}"', runtime_build, "vault-runtime/build.gradle.kts")
+    shared_version = 'version = providers.fileContents(layout.projectDirectory.file("../VERSION")).asText.get().trim()'
+    require(shared_version, plugin_build, "shield-plugin/build.gradle.kts")
+    require(shared_version, runtime_build, "vault-runtime/build.gradle.kts")
     android_plugin_versions = re.findall(
         r'id\("com\.android\.(?:application|library)"\) version "([^"]+)"',
         root_build,
@@ -116,6 +116,8 @@ def main() -> int:
     if ".orElse(" in (ROOT / "shield-plugin/src/main/java/dev/vaultshield/plugin/VaultShieldPlugin.java").read_text("utf-8"):
         raise AssertionError("Consumer crypto properties must not have defaults")
 
+
+def verify_runtime_contract() -> None:
     bridge = (ROOT / "vault-runtime/src/main/java/q0/n.java").read_text("utf-8")
     runtime = (
         ROOT / "vault-runtime/src/main/java/dev/vaultshield/runtime/VaultRuntime.java"
@@ -159,47 +161,47 @@ def main() -> int:
     contracts = (
         (
             "a",
-            "public static native byte[] a(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e, byte[] c);",
-            "([B[B[B[B[B[B)[B",
-            "public static native byte[] a(byte[], byte[], byte[], byte[], byte[], byte[]);",
+            "public static native byte[] a(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e);",
+            "([B[B[B[B[B)[B",
+            "public static native byte[] a(byte[], byte[], byte[], byte[], byte[]);",
         ),
         ("b", "public static native int b();", "()I",
          "public static native int b();"),
         (
             "c",
-            "public static native byte c(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e, byte[] c);",
-            "([B[B[B[B[B[B)B",
-            "public static native byte c(byte[], byte[], byte[], byte[], byte[], byte[]);",
+            "public static native byte c(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e);",
+            "([B[B[B[B[B)B",
+            "public static native byte c(byte[], byte[], byte[], byte[], byte[]);",
         ),
         (
             "d",
-            "public static native short d(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e, byte[] c);",
-            "([B[B[B[B[B[B)S",
-            "public static native short d(byte[], byte[], byte[], byte[], byte[], byte[]);",
+            "public static native short d(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e);",
+            "([B[B[B[B[B)S",
+            "public static native short d(byte[], byte[], byte[], byte[], byte[]);",
         ),
         (
             "e",
-            "public static native int e(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e, byte[] c);",
-            "([B[B[B[B[B[B)I",
-            "public static native int e(byte[], byte[], byte[], byte[], byte[], byte[]);",
+            "public static native int e(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e);",
+            "([B[B[B[B[B)I",
+            "public static native int e(byte[], byte[], byte[], byte[], byte[]);",
         ),
         (
             "f",
-            "public static native long f(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e, byte[] c);",
-            "([B[B[B[B[B[B)J",
-            "public static native long f(byte[], byte[], byte[], byte[], byte[], byte[]);",
+            "public static native long f(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e);",
+            "([B[B[B[B[B)J",
+            "public static native long f(byte[], byte[], byte[], byte[], byte[]);",
         ),
         (
             "g",
-            "public static native float g(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e, byte[] c);",
-            "([B[B[B[B[B[B)F",
-            "public static native float g(byte[], byte[], byte[], byte[], byte[], byte[]);",
+            "public static native float g(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e);",
+            "([B[B[B[B[B)F",
+            "public static native float g(byte[], byte[], byte[], byte[], byte[]);",
         ),
         (
             "h",
-            "public static native double h(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e, byte[] c);",
-            "([B[B[B[B[B[B)D",
-            "public static native double h(byte[], byte[], byte[], byte[], byte[], byte[]);",
+            "public static native double h(\n            byte[] p, byte[] s, byte[] i, byte[] k, byte[] e);",
+            "([B[B[B[B[B)D",
+            "public static native double h(byte[], byte[], byte[], byte[], byte[]);",
         ),
     )
     for method, java_fragment, descriptor, rule_fragment in contracts:
@@ -218,9 +220,18 @@ def main() -> int:
         "VaultRuntime.java",
     )
 
-    require('System.loadLibrary("n0")', bridge, "q0/n.java")
+    require('NativeLoader.proxyHandler().loadLibrary("n0")', bridge, "q0/n.java")
+    require("private static final Class<?> STATE_OWNER = VaultShield.class", bridge, "q0/n.java")
+    require("private static final java.lang.Class STATE_OWNER;", rules, "consumer-rules.pro")
+    require("private static byte[] readySigner(byte[]);", rules, "consumer-rules.pro")
+    require('GetStaticMethodID(owner, "readySigner", "([B)[B")', native, "vault_jni.cpp")
     require("add_library(n0 SHARED", cmake, "CMakeLists.txt")
     require('env->FindClass("q0/n")', native, "vault_jni.cpp")
+
+
+def main() -> int:
+    verify_runtime_contract()
+    verify_release_contract()
 
     forbidden = (b"VaultShield", b"ValueShield", b"ValueSheild")
     release_files = list((ROOT / "app/src/release").rglob("*"))

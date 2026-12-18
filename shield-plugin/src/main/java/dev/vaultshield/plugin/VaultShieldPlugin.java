@@ -29,12 +29,13 @@ public final class VaultShieldPlugin implements Plugin<Project> {
             components.onVariants(components.selector().all(), variant -> {
                 variant.getInstrumentation().transformClassesWith(
                         VaultClassVisitorFactory.class,
-                        InstrumentationScope.PROJECT,
+                        InstrumentationScope.ALL,
                         params -> {
                             params.getEnabled().set(extension.getEnabled());
                             params.getNativeSeedHex().set(extension.getNativeSeedHex());
                             params.getBuildSaltHex().set(extension.getBuildSaltHex());
                             params.getSignerSha256Hex().set(extension.getSignerSha256Hex());
+                            params.getApplicationId().set(variant.getApplicationId());
                             return null;
                         });
                 variant.getInstrumentation().setAsmFramesComputationMode(

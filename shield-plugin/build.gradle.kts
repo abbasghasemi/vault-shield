@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.vaultshield"
-version = "1.0.0"
+version = providers.fileContents(layout.projectDirectory.file("../VERSION")).asText.get().trim()
 
 java {
     withSourcesJar()
@@ -19,6 +19,7 @@ dependencies {
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 sourceSets {

@@ -1,26 +1,36 @@
 package dev.vaultshield.plugin;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 final class CryptoConfig {
     private final byte[] nativeSeed;
     private final byte[] buildSalt;
-    private final byte[] signerDigest;
+    private final byte[] appIdentity;
 
-    private CryptoConfig(byte[] nativeSeed, byte[] buildSalt, byte[] signerDigest) {
+    private CryptoConfig(byte[] nativeSeed, byte[] buildSalt, byte[] appIdentity) {
         this.nativeSeed = nativeSeed;
         this.buildSalt = buildSalt;
-        this.signerDigest = signerDigest;
+        this.appIdentity = appIdentity;
     }
 
     static CryptoConfig create(
             String nativeSeedHex,
             String buildSaltHex,
-            String signerHex) {
+            String signerHex,
+            String applicationId) {
+        if (applicationId == null || applicationId.isBlank()) {
+            throw new IllegalArgumentException("The Android variant must specify an applicationId");
+        }
         byte[] nativeSeed = parseHex32("vault.nativeSeed", nativeSeedHex);
         byte[] buildSalt = parseHex32("vault.buildSalt", buildSaltHex);
         byte[] signer = parseHex32("vault.signerSha256", signerHex);
-        return new CryptoConfig(nativeSeed, buildSalt, signer);
+        // Must match the runtime's derivation from the installed app and its current signer.
+        byte[] identity = CryptoEngine.sha256(
+                "app-v2".getBytes(StandardCharsets.US_ASCII),
+                signer,
+                applicationId.getBytes(StandardCharsets.UTF_8));
+        return new CryptoConfig(nativeSeed, buildSalt, identity);
     }
 
     private static byte[] parseHex32(String name, String value) {
@@ -46,7 +56,7 @@ final class CryptoConfig {
         return Arrays.copyOf(buildSalt, buildSalt.length);
     }
 
-    byte[] signerDigest() {
-        return Arrays.copyOf(signerDigest, signerDigest.length);
+    byte[] appIdentity() {
+        return Arrays.copyOf(appIdentity, appIdentity.length);
     }
 }

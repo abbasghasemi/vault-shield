@@ -8,10 +8,11 @@ final class TestCryptoValues {
             "f9a04c7aab5688b2abef70db76ee6c2919d16dde379f6b20c215b118fdd9743d";
     static final String SIGNER =
             "4c7be948fd943e2723dd50d0af219cc3d826112aa4fe5933f6e2a5677faf2419";
+    static final String APPLICATION_ID = "dev.vaultshield.sample";
 
     private TestCryptoValues() {}
 
     static CryptoConfig config() {
-        return CryptoConfig.create(NATIVE_SEED, BUILD_SALT, SIGNER);
+        return CryptoConfig.create(NATIVE_SEED, BUILD_SALT, SIGNER, APPLICATION_ID);
     }
 }

@@ -21,10 +21,19 @@ public final class MainActivity extends Activity {
         text.setGravity(Gravity.CENTER);
         text.setPadding(48, 48, 48, 48);
         text.setTextSize(17);
-        text.setText(renderStatus());
+        text.setText("Verifying application…");
         ScrollView view = new ScrollView(this);
         view.addView(text);
         setContentView(view);
+        VaultApp app = (VaultApp) getApplication();
+        app.initialization().whenCompleteAsync((report, failure) -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (failure != null) {
+                text.setText(error(failure.getCause() == null ? failure : failure.getCause()));
+                return;
+            }
+            text.setText(renderStatus());
+        }, this::runOnUiThread);
     }
 
     private String androidKey() {
@@ -54,7 +63,7 @@ public final class MainActivity extends Activity {
                 + "Runtime signals: " + report.signals();
     }
 
-    static String error(Exception error) {
+    static String error(Throwable error) {
         return "VaultShield rejected the protected value:\n"
                 + error.getClass().getSimpleName() + ": " + error.getMessage();
     }

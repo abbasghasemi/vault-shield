@@ -1,4 +1,4 @@
-# VaultShield 1.0.0
+# VaultShield 1.1.0
 
 [فارسی](README.fa.md)
 
@@ -10,11 +10,18 @@ for an APK signed with the expected certificate.
 
 > **Security boundary:** Public keys are not secrets. A client cannot permanently
 > hide a value from an attacker who controls the device and can observe runtime
-> behavior. VaultShield is defense in depth against static extraction,
+> behavior. VaultShield i[README.md](README.md)s defense in depth against static extraction,
 > repackaging, and superficial hooks; it does not guarantee that a runtime value
 > is impossible to recover.
 
 ## Usage
+
+### Upgrading from 1.0.0
+
+Set both the `dev.vaultshield` plugin and `dev.vaultshield:vault-runtime` to
+`1.1.0` and rebuild. Keep your existing `vault.nativeSeed`, `vault.buildSalt`
+and `vault.signerSha256` for the same signing certificate. The plugin reads
+the application ID from the Android variant automatically.
 
 ### Java
 
@@ -62,12 +69,26 @@ public static double protectedDouble() {
 }
 ```
 
-Initialize VaultShield in `Application.onCreate()`, before the first protected
-value is read:
+Initialize VaultShield on a worker thread. Wait for successful completion
+before calling any protected provider. The sample starts this work in
+`VaultApp.onCreate()` and waits asynchronously in `MainActivity`.
 
 ```java
 VaultShield.initialize(this, SecurityPolicy.REPORT_ONLY);
 ```
+
+Initialization reads the base APK and every installed split, verifies the
+signature and recomputes the signed content digest for each file. The verified
+certificate must match Android's current signer. Both policies enforce these
+checks. A failed initialization revokes access. Once selected, `FAIL_CLOSED`
+also enforces runtime signal checks for the rest of the process.
+
+Use one current signer and APK Signature Scheme v2, v3 or v3.1 as applicable
+to the device. V1-only and hybrid v3.2 installations are unsupported. Pin the
+certificate actually delivered to each device group when rotating keys.
+Upgrade the plugin and runtime together. Newly built providers bind their keys
+to the verified certificate and the variant's `applicationId`. The updated
+runtime also reads earlier certificate-bound providers.
 
 ### Kotlin
 
